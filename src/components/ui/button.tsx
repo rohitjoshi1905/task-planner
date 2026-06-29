@@ -50,6 +50,9 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      // Ignore attributes injected by form-autofill browser extensions
+      // (e.g. fdprocessedid) so they don't trigger hydration warnings.
+      suppressHydrationWarning
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

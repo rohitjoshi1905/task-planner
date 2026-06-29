@@ -3,13 +3,16 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
+  CalendarPlus,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
+  Plus,
   Save,
   Trash2,
   UserPlus,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +35,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { apiError, apiFetch } from "@/lib/api";
-import { getTodayStr } from "@/lib/dates";
+import { formatPretty, getTodayStr } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 import type { Task, User } from "@/lib/types";
 
 interface Draft {
@@ -62,6 +66,11 @@ export function ManageUsersClient() {
 
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [backfillTarget, setBackfillTarget] = useState<User | null>(null);
+  const [backfillDates, setBackfillDates] = useState<string[]>([]);
+  const [newDate, setNewDate] = useState("");
+  const [savingBackfill, setSavingBackfill] = useState(false);
 
   const today = getTodayStr();
 
@@ -182,6 +191,54 @@ export function ManageUsersClient() {
     }
   }
 
+  function openBackfill(u: User) {
+    setBackfillTarget(u);
+    setBackfillDates(u.backfill_dates ?? []);
+    setNewDate("");
+  }
+
+  async function persistBackfill(uid: string, dates: string[]) {
+    setSavingBackfill(true);
+    const res = await apiFetch<{ dates: string[] }>(
+      `/api/admin/user/${uid}/backfill`,
+      { method: "PUT", body: JSON.stringify({ dates }) },
+    );
+    setSavingBackfill(false);
+    if (res.ok && res.data) {
+      setBackfillDates(res.data.dates);
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.uid === uid ? { ...u, backfill_dates: res.data!.dates } : u,
+        ),
+      );
+    } else {
+      toast.error(apiError(res, "Failed to update access"));
+    }
+  }
+
+  function addBackfillDate() {
+    if (!backfillTarget || !newDate) return;
+    if (newDate >= today) {
+      toast.error("Pick a past date the user missed");
+      return;
+    }
+    if (backfillDates.includes(newDate)) {
+      toast.error("That date is already granted");
+      return;
+    }
+    const next = [...backfillDates, newDate].sort();
+    setBackfillDates(next);
+    setNewDate("");
+    void persistBackfill(backfillTarget.uid, next);
+  }
+
+  function removeBackfillDate(date: string) {
+    if (!backfillTarget) return;
+    const next = backfillDates.filter((d) => d !== date);
+    setBackfillDates(next);
+    void persistBackfill(backfillTarget.uid, next);
+  }
+
   return (
     <main className="w-full px-4 py-6 sm:px-6 lg:px-8">
       <div className="mb-5 flex items-center justify-between gap-4">
@@ -294,6 +351,18 @@ export function ManageUsersClient() {
                           <Button
                             size="icon"
                             variant="outline"
+                            title="Missed-day access"
+                            className={cn(
+                              (u.backfill_dates?.length ?? 0) > 0 &&
+                                "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 hover:text-amber-800",
+                            )}
+                            onClick={() => openBackfill(u)}
+                          >
+                            <CalendarPlus className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="outline"
                             title="Reset password"
                             onClick={() => {
                               setResetTarget(u);
@@ -366,6 +435,7 @@ export function ManageUsersClient() {
                 />
                 <button
                   type="button"
+                  suppressHydrationWarning
                   onClick={() => setShowPw((s) => !s)}
                   className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-0 flex w-10 items-center justify-center"
                 >
@@ -454,6 +524,80 @@ export function ManageUsersClient() {
             >
               {deleting && <Loader2 className="size-4 animate-spin" />}
               Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Missed-day access */}
+      <Dialog
+        open={!!backfillTarget}
+        onOpenChange={(o) => !o && setBackfillTarget(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Missed-Day Access</DialogTitle>
+            <DialogDescription>
+              Grant{" "}
+              <span className="text-foreground font-medium">
+                {backfillTarget?.name}
+              </span>{" "}
+              permission to fill specific past dates they missed — they can then
+              fill those days from their own dashboard.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex items-end gap-2">
+              <div className="flex-1 space-y-1.5">
+                <Label htmlFor="bf-date">Add a missed date</Label>
+                <Input
+                  id="bf-date"
+                  type="date"
+                  max={today}
+                  value={newDate}
+                  onChange={(e) => setNewDate(e.target.value)}
+                />
+              </div>
+              <Button
+                onClick={addBackfillDate}
+                disabled={savingBackfill || !newDate}
+              >
+                <Plus className="size-4" />
+                Grant
+              </Button>
+            </div>
+
+            <div>
+              <Label className="text-xs">Granted dates</Label>
+              {backfillDates.length === 0 ? (
+                <p className="text-muted-foreground mt-2 text-sm">
+                  No dates granted yet.
+                </p>
+              ) : (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {backfillDates.map((d) => (
+                    <span
+                      key={d}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800"
+                    >
+                      {formatPretty(d)}
+                      <button
+                        type="button"
+                        onClick={() => removeBackfillDate(d)}
+                        className="hover:text-amber-950"
+                        title="Revoke"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBackfillTarget(null)}>
+              Done
             </Button>
           </DialogFooter>
         </DialogContent>

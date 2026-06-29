@@ -1,7 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { handle, requireUser } from "@/lib/auth";
+import { handle, HttpError, requireUser } from "@/lib/auth";
 import { tasksCollection, usersCollection } from "@/lib/mongodb";
-import { formatPretty, getDayName, getTodayStr } from "@/lib/dates";
+import {
+  formatPretty,
+  getDayName,
+  getPreviousWorkDay,
+  getTodayStr,
+} from "@/lib/dates";
 import { notify } from "@/lib/notifications";
 
 const FIELDS = [
@@ -41,6 +46,28 @@ export const POST = handle(async (request: NextRequest) => {
 
   const tasks = await tasksCollection();
   const existing = await tasks.findOne({ user_id: session.uid, date: targetDate });
+
+  // Enforce which dates a user may fill: today, the previous work day, a date
+  // that already has a task (edit), or an admin-granted backfill date.
+  const today = getTodayStr();
+  let allowed =
+    targetDate === today ||
+    targetDate === getPreviousWorkDay() ||
+    Boolean(existing);
+  if (!allowed) {
+    const users = await usersCollection();
+    const userDoc = await users.findOne(
+      { uid: session.uid },
+      { projection: { backfill_dates: 1 } },
+    );
+    allowed = (userDoc?.backfill_dates ?? []).includes(targetDate);
+  }
+  if (targetDate > today || !allowed) {
+    throw new HttpError(
+      403,
+      "You don't have permission to fill this date. Ask an admin to grant access.",
+    );
+  }
 
   await tasks.updateOne(
     { user_id: session.uid, date: targetDate },

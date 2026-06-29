@@ -33,11 +33,11 @@ import {
 import { TASK_STATUSES, type SessionUser, type Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Which = "today" | "previous";
+type Which = "today" | "previous" | "backfill";
 
 interface FormState {
   status: string;
-  total_pages_done: number;
+  total_pages_done: string;
   assign_website: string;
   task_assign_no: string;
   other_tasks: string;
@@ -49,7 +49,7 @@ interface FormState {
 function taskToForm(t: Partial<Task> | null): FormState {
   return {
     status: t?.status || "Not Started",
-    total_pages_done: t?.total_pages_done ?? 0,
+    total_pages_done: t?.total_pages_done ? String(t.total_pages_done) : "",
     assign_website: t?.assign_website || "",
     task_assign_no: t?.task_assign_no || "",
     other_tasks: t?.other_tasks || "",
@@ -79,6 +79,11 @@ export function DashboardClient({ user }: { user: SessionUser }) {
   const [todayTask, setTodayTask] = useState<Partial<Task> | null>(null);
   const [prevTask, setPrevTask] = useState<Partial<Task> | null>(null);
   const [form, setForm] = useState<FormState>(taskToForm(null));
+
+  // Admin-granted missed days the user may fill.
+  const [backfillDates, setBackfillDates] = useState<string[]>([]);
+  const [backfillDate, setBackfillDate] = useState("");
+  const [backfillTask, setBackfillTask] = useState<Partial<Task> | null>(null);
 
   const [missedDate, setMissedDate] = useState("");
   const [missedOpen, setMissedOpen] = useState(false);
@@ -128,12 +133,27 @@ export function DashboardClient({ user }: { user: SessionUser }) {
     setPrevStr(pStr);
     setPrevTask(pTask);
 
+    // Admin-granted missed days
+    const bRes = await apiFetch<{ dates: string[] }>("/api/tasks/backfill");
+    setBackfillDates(Array.isArray(bRes.data?.dates) ? bRes.data.dates : []);
+
     setForm(taskToForm(tTask));
     setWhich("today");
     setLoading(false);
 
     void checkMissed();
   }, [checkMissed]);
+
+  async function selectBackfill(date: string) {
+    setWhich("backfill");
+    setBackfillDate(date);
+    const res = await apiFetch<{ task: Partial<Task> | null }>(
+      `/api/tasks/today?date=${date}`,
+    );
+    const task = res.data?.task ?? { date };
+    setBackfillTask(task);
+    setForm(taskToForm(task));
+  }
 
   useEffect(() => {
     void load();
@@ -161,7 +181,8 @@ export function DashboardClient({ user }: { user: SessionUser }) {
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const date = which === "today" ? todayStr : prevStr;
+    const date =
+      which === "today" ? todayStr : which === "previous" ? prevStr : backfillDate;
     const payload = {
       date,
       ...form,
@@ -176,16 +197,21 @@ export function DashboardClient({ user }: { user: SessionUser }) {
 
     if (res.ok) {
       toast.success("Task saved successfully");
-      const merged = { ...(which === "today" ? todayTask : prevTask), ...payload };
+      const base =
+        which === "today" ? todayTask : which === "previous" ? prevTask : backfillTask;
+      const merged = { ...base, ...payload };
       if (which === "today") setTodayTask(merged);
-      else setPrevTask(merged);
+      else if (which === "previous") setPrevTask(merged);
+      else setBackfillTask(merged);
     } else {
       toast.error(apiError(res, "Failed to save task"));
     }
   }
 
-  const activeDate = which === "today" ? todayStr : prevStr;
-  const currentTask = which === "today" ? todayTask : prevTask;
+  const activeDate =
+    which === "today" ? todayStr : which === "previous" ? prevStr : backfillDate;
+  const currentTask =
+    which === "today" ? todayTask : which === "previous" ? prevTask : backfillTask;
   const saveLabel = isExisting(currentTask) ? "Update Task" : "Save Task";
   const hasAssignment =
     form.assign_website || form.task_assign_no || form.other_tasks;
@@ -206,22 +232,50 @@ export function DashboardClient({ user }: { user: SessionUser }) {
       {/* Date toggle + info */}
       <div className="glass-card mb-6 rounded-2xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="bg-muted inline-flex rounded-lg p-1">
-            {(["today", "previous"] as Which[]).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => switchTab(tab)}
-                className={cn(
-                  "rounded-md px-4 py-1.5 text-sm font-medium capitalize transition-colors",
-                  which === tab
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {tab}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="bg-muted inline-flex rounded-lg p-1">
+              {(["today", "previous"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  suppressHydrationWarning
+                  onClick={() => switchTab(tab)}
+                  className={cn(
+                    "rounded-md px-4 py-1.5 text-sm font-medium capitalize transition-colors",
+                    which === tab
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+
+            {backfillDates.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-muted-foreground text-xs font-medium">
+                  Missed days:
+                </span>
+                {backfillDates.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    suppressHydrationWarning
+                    onClick={() => selectBackfill(d)}
+                    title="Admin granted you access to fill this day"
+                    className={cn(
+                      "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                      which === "backfill" && backfillDate === d
+                        ? "border-amber-400 bg-amber-200 text-amber-900"
+                        : "border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100",
+                    )}
+                  >
+                    {formatPretty(d)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-3 text-sm">
@@ -237,6 +291,27 @@ export function DashboardClient({ user }: { user: SessionUser }) {
       </div>
 
       <form onSubmit={save} className="space-y-6">
+        {/* Admin assignment (read-only) — shown first */}
+        <div className="border-primary/15 bg-primary/[0.04] rounded-2xl border p-5 backdrop-blur-sm">
+          <div className="mb-3 flex items-center gap-2">
+            <Lock className="text-muted-foreground size-3.5" />
+            <h3 className="text-muted-foreground text-sm font-semibold">
+              Assigned by Admin
+            </h3>
+          </div>
+          {hasAssignment ? (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <ReadonlyField label="Assign Website" value={form.assign_website} />
+              <ReadonlyField label="Task Assign" value={form.task_assign_no} />
+              <ReadonlyField label="Other Tasks" value={form.other_tasks} />
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              No tasks assigned yet.
+            </p>
+          )}
+        </div>
+
         {/* Status + pages */}
         <div className="glass-card rounded-2xl p-5">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -264,39 +339,22 @@ export function DashboardClient({ user }: { user: SessionUser }) {
               <Label htmlFor="pages">Total Pages Done</Label>
               <Input
                 id="pages"
-                type="number"
-                min={0}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="0"
                 value={form.total_pages_done}
+                onFocus={(e) => e.target.select()}
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    total_pages_done: Number(e.target.value),
+                    total_pages_done: e.target.value
+                      .replace(/\D/g, "")
+                      .replace(/^0+(?=\d)/, ""),
                   }))
                 }
               />
             </div>
           </div>
-        </div>
-
-        {/* Admin assignment (read-only) */}
-        <div className="border-primary/15 bg-primary/[0.04] rounded-2xl border p-5 backdrop-blur-sm">
-          <div className="mb-3 flex items-center gap-2">
-            <Lock className="text-muted-foreground size-3.5" />
-            <h3 className="text-muted-foreground text-sm font-semibold">
-              Assigned by Admin
-            </h3>
-          </div>
-          {hasAssignment ? (
-            <div className="grid gap-4 sm:grid-cols-3">
-              <ReadonlyField label="Assign Website" value={form.assign_website} />
-              <ReadonlyField label="Task Assign" value={form.task_assign_no} />
-              <ReadonlyField label="Other Tasks" value={form.other_tasks} />
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              No tasks assigned yet.
-            </p>
-          )}
         </div>
 
         {/* Editable work */}

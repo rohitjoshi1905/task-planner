@@ -30,3 +30,11 @@ export const GET = handle(async () => {
 
   return NextResponse.json({ items, unread });
 });
+
+/** Delete all of the current user's notifications. */
+export const DELETE = handle(async () => {
+  const session = await requireUser();
+  const col = await notificationsCollection();
+  const res = await col.deleteMany({ user_id: session.uid });
+  return NextResponse.json({ deleted: res.deletedCount });
+});

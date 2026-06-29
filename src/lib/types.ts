@@ -21,6 +21,8 @@ export interface User {
   assign_website?: string;
   task_assign_no?: string;
   other_tasks?: string;
+  /** Past dates (YYYY-MM-DD) the admin has granted this user permission to fill. */
+  backfill_dates?: string[];
   created_at?: Date | string;
 }
 

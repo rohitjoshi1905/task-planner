@@ -10,7 +10,7 @@ export default async function HistoryPage() {
   return (
     <>
       <AppHeader user={session} />
-      <HistoryClient user={session} />
+      <HistoryClient />
     </>
   );
 }

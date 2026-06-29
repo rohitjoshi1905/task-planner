@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, Trash2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,6 +51,13 @@ export function NotificationBell() {
     }
   }
 
+  async function clearAll() {
+    // Optimistically empty the list, then delete on the server.
+    setItems([]);
+    setUnread(0);
+    await apiFetch("/api/notifications", { method: "DELETE" });
+  }
+
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
@@ -68,10 +75,14 @@ export function NotificationBell() {
         <div className="flex items-center justify-between px-3 py-2.5">
           <span className="text-sm font-semibold">Notifications</span>
           {items.length > 0 && (
-            <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-              <CheckCheck className="size-3.5" />
-              {unread > 0 ? `${unread} new` : "All read"}
-            </span>
+            <button
+              type="button"
+              onClick={clearAll}
+              className="text-muted-foreground hover:text-destructive inline-flex items-center gap-1 text-xs font-medium transition-colors"
+            >
+              <Trash2 className="size-3.5" />
+              Clear all
+            </button>
           )}
         </div>
         <DropdownMenuSeparator className="my-0" />

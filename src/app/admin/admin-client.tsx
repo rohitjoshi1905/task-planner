@@ -310,6 +310,7 @@ export function AdminClient() {
           <input
             type="date"
             aria-label="From date"
+            suppressHydrationWarning
             value={from}
             onChange={(e) => setFrom(e.target.value)}
             className="w-[120px] bg-transparent text-sm outline-none"
@@ -318,6 +319,7 @@ export function AdminClient() {
           <input
             type="date"
             aria-label="To date"
+            suppressHydrationWarning
             value={to}
             onChange={(e) => setTo(e.target.value)}
             className="w-[120px] bg-transparent text-sm outline-none"

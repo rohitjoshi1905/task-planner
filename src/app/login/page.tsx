@@ -85,6 +85,7 @@ export default function LoginPage() {
                 />
                 <button
                   type="button"
+                  suppressHydrationWarning
                   onClick={() => setShow((s) => !s)}
                   className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-0 flex w-10 items-center justify-center"
                   aria-label={show ? "Hide password" : "Show password"}
